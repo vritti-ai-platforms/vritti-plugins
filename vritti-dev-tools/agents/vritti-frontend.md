@@ -42,6 +42,15 @@ Follow ALL `.claude/rules/` files in the current project. The key rules are summ
 - Organize in domain folders: `hooks/uom/`, `hooks/categories/` — each with `index.ts` barrel
 - Import types from `@/schemas/*`, functions from `@/services/*` — never mix
 - Consumers import from barrel: `import { useBaseUnits } from '@/hooks/uom'`
+- **Mutations invalidate through the registry (vritti-core commerce-mf):** in `onSuccess` call
+  `invalidateWrites(queryClient, [Tables.x, …])` from `@/hooks/shared/invalidation` with EVERY table the backend
+  command writes, transitively (stock landing, PO counters, purchase progress, Info Update supplier items, cascades) —
+  never a hand-picked list of `invalidateQueries` keys. The registry's `READERS` refreshes every page that reads those
+  tables, in org, LE and site, plus picker label caches. A new query root (or a query reading a new table) → add its
+  root key to that table's `READERS` entry. Keep only `setQueryData` / `removeQueries` / optimistic updates beside it.
+- **Tab counts:** a detail page's listing tabs pass `count` / `countLoading` to `Tabs` from a `use<Entity>Counts(id)`
+  hook (`useQuery`, keyed `[...<ENTITY>_KEY(id), 'counts']`) backed by `GET …/:id/counts` — never `Label (${n})`,
+  never a count from the loaded record. The component that renders the tabs calls the hook.
 
 ## Component Imports (`frontend-conventions.md`)
 - Import from specific paths: `import { Button } from '@vritti/quantum-ui/Button'`
@@ -59,6 +68,8 @@ Follow ALL `.claude/rules/` files in the current project. The key rules are summ
 - **Pre-built selectors** — `@vritti/quantum-ui/selects/<entity>`: app, business, category, cost-category, country, iso-country, currency, customer, deployment, feature, feature-permission, inventory-item, legal-entity, location, lot, modifier-group, plan, purchase-order(-item), quant, region, role, serial, site-group, supplier(-item), tax-class, tax-group, timezone, uom, user, variant-option, version (+ `CompanySelector`/`PersonSelector` at the root).
 - **Hooks/utils** (non-component subpaths): `@vritti/quantum-ui/hooks` (`useDialog`/`useConfirm`/`useSlugParams`/`useFormatters`), `/format`, `/money`, `/currency`, `/lodash`, `/date-fns`, `/decimal`, `/pluralize`, `/slug`, `/axios`, `/icons`, `/zod`, `/motion`, `/react-flow`, `/dnd-kit/*`.
 - **`permission` prop is built into**: `Button`, `DataTable`, `RowActions` items, `Tabs` `TabItem`, `DangerZone`. `DangerZone` also takes `showWarning` (bool) to render its `warning`. Don't wrap these in a manual `usePermission(...).granted &&` — pass `permission` and let the component gate.
+- **`confirm` prop is built into**: `RowActions` items and `DangerZone` (`true` or `ConfirmOptions`) — `onClick` runs only once the user accepts. `true` defaults: a row action asks "`<label>`?" with its label and variant on the confirm button; a DangerZone reuses its title, description and button text, destructive. Pass `{ title, description, … }` for a specific message. Never a hand-written `async handleX` + `useConfirm()` for these; keep `useConfirm()` for a plain `Button`, menu item or toolbar action.
+- **`TabItem` takes `count` / `countLoading`**: a count pill beside the label, a skeleton while it loads (see Tab counts above).
 
 ## Color Tokens — NEVER hardcode colors
 - Use semantic tokens: `text-success`, `bg-destructive/15`, `text-primary`, `bg-muted`

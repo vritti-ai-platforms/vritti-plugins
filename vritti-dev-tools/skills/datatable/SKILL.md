@@ -407,7 +407,30 @@ function getColumns({ onView }): ColumnDef<Feature, unknown>[] {
 
 ### Action column — always use `RowActions`
 
-See `table-action-conventions.md` for full reference.
+See `table-action-conventions.md` for full reference. A destructive row action confirms through its `confirm` prop
+(`true` or `{ title, description, … }`) and calls the mutation straight from `onClick` — no hand-written
+`async handleDelete` + `useConfirm()`:
+
+```tsx
+{
+  id: 'delete',
+  icon: Trash2,
+  label: 'Delete',
+  variant: 'destructive',
+  permission: FEATURES.delete,
+  disabled: !row.original.canDelete,
+  confirm: { title: `Delete ${row.original.name}?`, description: `${row.original.name} will be permanently removed.` },
+  onClick: () => deleteMutation.mutate(row.original.id),
+}
+```
+
+### Refreshing after writes (vritti-core commerce-mf)
+
+`onStatePush` stays `queryClient.invalidateQueries({ queryKey: <table key> })` — it re-reads the table, it writes
+nothing. A write — a mutation, or an import's `onSuccess` — calls `invalidateWrites(queryClient, [Tables.x, …])` from
+`@/hooks/shared/invalidation` with the tables it writes, so every page reading them refreshes in every workspace
+(`frontend-hook.md` → "Mutations — invalidate through the registry"). vritti-cloud has no registry; it keeps
+`invalidateQueries`.
 
 ---
 

@@ -50,6 +50,12 @@ The commerce-gateway forwards HTTP → NATS. Each feature folder is **flat and u
 - Response types: create → `CreateResponseDto<T>`, update/delete → `SuccessResponseDto`, table → `TableResponseDto`, select → `SelectQueryResult`. Success messages include the entity name (e.g. `Unit "Gram" created successfully.`).
 - canDelete pattern: repo `hasReferences()`, DTO `canDelete: boolean`, service checks before delete, frontend disables the button.
 
+## Detail-page counts (`gateway-conventions.md` → "Detail-page counts")
+- Each detail page's listing tabs get ONE `@Get(':id/counts')` per entity and scope, gated on the entity's **view**
+  permission (same as `GET :id`), `ParseUUIDPipe` like its neighbours, an `ApiFind<Entity>Counts` docs decorator and a
+  `<entity>-counts-response.dto.ts` (one `@ApiProperty` per count). It forwards to `<scope>.<entities>.findCounts`.
+  Reference: `commerce-gateway/org-api/tax-groups`.
+
 ## Module Exposing / Providers
 - Domain modules in `ServicesModule` (`@Global()`) — inject domain services WITHOUT importing each domain module. `exports: [...]` lists only injected services. **Domain modules NEVER import each other** — cross-table reads go in the service's OWN repository. Zero `forwardRef`, zero duplicate providers.
 

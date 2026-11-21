@@ -74,6 +74,13 @@ Follow ALL `.claude/rules/` files in `vritti-core`. Key rules summarized below �
 - **Naming:** primary-key lookup is `findById` (never `findByOwned`/`getById`); by key list is `findByIds` (never `findMany` — it collides with the base signature and won't compile).
 - `sql` fragments are fine for aggregates/computed columns; a hardcoded `commerce.<table>` string inside one is not — interpolate the table object.
 
+## Detail-page counts (`gateway-conventions.md` → "Detail-page counts")
+- One `<scope>.<entities>.findCounts` handler per entity and scope (after the table handlers, before delete), domain
+  `findCounts(id)` → `<Entity>CountsDto.from(row)`, repository `findCountsOrThrow(id)` = `findById(id, { select:
+  this.counts() })` with a private `counts()` of `this.db.$count(table, condition)` per tab — ONE query, each condition
+  the same base condition as the tab's table query, no user filters, `NotFoundException` when absent. Reference:
+  `modules/domain/tax-groups`.
+
 ## DTOs (`backend-dto.md`)
 - DTOs live in the **domain** module (`domain/<x>/dto/request/` + `dto/entity/`) — the domain owns its boundary contract. The message-pattern controller imports them downward (`@domain/<x>/dto/request/...`); NEVER let a domain service import a DTO up from an API layer.
 - `dto/request/` — class-validator (validated by the gateway + microservice ValidationPipe); `dto/entity/` — `static from()`. NOTE: untyped object-array props coerce to `[]` under `enableImplicitConversion` — annotate with `@Type(() => Object)`.
