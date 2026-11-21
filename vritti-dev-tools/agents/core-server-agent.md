@@ -72,6 +72,7 @@ The commerce-gateway forwards HTTP → NATS. Each feature folder is **flat and u
 - Service: all business logic; call repositories (never Drizzle directly); exceptions from `@vritti/api-sdk`. (`backend-service.md`)
 - Repository: extend `PrimaryBaseRepository<typeof table>`; `this.model` for simple/CRUD, `this.db` for complex/aggregations/joins. (`backend-repository-queries.md`)
 - DTOs: `dto/request/` (class-validator + @ApiProperty), `dto/response/` ("Response" name), `dto/entity/` (`static from()`). (`backend-dto.md`)
+- **Create responses carry basic details only** (`backend-service.md`): a create route returns `CreateResponseDto<Created<Entity>ResponseDto>` — the new row's `id` plus identifiers (number, code) — documented as the 201 type. Never type it as the full entity DTO, and never have the service re-read the record (or its parent) to fill `data`. The only exception is a GraphQL mutation that returns the node for the client's cache (mobile `createInventoryItemLocation`).
 
 ## Swagger / Exceptions
 - Swagger decorators in `docs/*.docs.ts` via `applyDecorators()`; `ApiResponse` uses `type: ResponseDto`. (`swagger-docs.md`)

@@ -48,6 +48,7 @@ Follow ALL `.claude/rules/` files in the current project. The key rules are summ
   never a hand-picked list of `invalidateQueries` keys. The registry's `READERS` refreshes every page that reads those
   tables, in org, LE and site, plus picker label caches. A new query root (or a query reading a new table) → add its
   root key to that table's `READERS` entry. Keep only `setQueryData` / `removeQueries` / optimistic updates beside it.
+- **Create responses are basic:** a create mutation's `data` is only the new record's `id` plus identifiers (`CreatedPurchase { id, purchaseNumber }`), typed as a `Created<Entity>` interface in `@/schemas/*`. Use it to navigate/open the new record; read everything else from the refreshed queries — never expect the full entity back.
 - **Tab counts:** a detail page's listing tabs pass `count` / `countLoading` to `Tabs` from a `use<Entity>Counts(id)`
   hook (`useQuery`, keyed `[...<ENTITY>_KEY(id), 'counts']`) backed by `GET …/:id/counts` — never `Label (${n})`,
   never a count from the loaded record. The component that renders the tabs calls the hook.
