@@ -1,11 +1,11 @@
 ---
 name: new-selector
-description: Creates a full-stack selector — backend select-api endpoint + quantum-ui Selector and Filter components. Use when adding a new dropdown/select for a domain entity.
+description: Creates a full-stack selector — backend select-api endpoint + app-local typed Selector and Filter components. Use when adding a new dropdown/select for a domain entity.
 ---
 
 # New Selector — Full Stack
 
-You are creating a new selector for the entity described in "$ARGUMENTS". This involves both backend (select-api endpoint) and frontend (quantum-ui Selector + Filter components). Follow every step exactly.
+You are creating a new selector for the entity described in "$ARGUMENTS". This involves both backend (select-api endpoint) and frontend (app-local Selector + Filter components under `src/selectors/<entity>/`, typed by the endpoint's additionals). Follow every step exactly.
 
 ---
 
@@ -18,6 +18,9 @@ Before writing any code, determine:
 3. **Which server** has the domain module: `cloud-server` or `core-server`
 4. **DB table name** and which columns to expose: typically `id` (value) + `name` (label), optionally `code` (description)
 5. **Filter field name** (camelCase): typically `{entity}Id` (e.g., `zoneId`, `warehouseId`)
+6. **Additionals** the pickers read off a picked option (e.g. a supplier's `currencyCode`), with their real types
+7. **Inputs** that narrow the list (e.g. `inventoryItemId`, `activeOnly`) and, if callers need different additionals, the **modes** (e.g. `plain` / `priced`)
+8. **Which app** consumes it (`commerce-mf`, `core-web`, `cloud-web`, …) — selectors are app-local
 
 If any of these are unclear from the user's request, **ask before proceeding**.
 
@@ -89,48 +92,111 @@ export class {Entity}SelectController {
 
 ---
 
-## Step 3: Frontend — Selector Component
+## Step 3: Frontend — Field map
 
-Create the selector folder in quantum-ui.
+Selectors live in the consuming app: `src/selectors/{entity}/`, imported as `@/selectors/{entity}`. quantum-ui keeps
+only the base `Select` / `SelectFilter` (and static-data selectors) — never add an entity selector there. Read
+`.claude/rules/select-filter-conventions.md` first.
 
-**File**: `quantum-ui/lib/selects/{entity}/index.ts`
+If the pickers read additionals, declare what the endpoint returns once, next to the entity's schemas:
+
+**File**: `src/schemas/{entity}.ts`
 ```typescript
-export { {Entity}Filter, type {Entity}FilterProps } from './{Entity}Filter';
-export { {Entity}Selector, type {Entity}SelectorProps } from './{Entity}Selector';
+// What {prefix}select-api/{entities} returns as additionals
+export interface {Entity}SelectFields {
+  code: string;
+  currencyCode: CurrencyCode;
+  parentId: string | null;
+}
 ```
 
-**File**: `quantum-ui/lib/selects/{entity}/{Entity}Selector.tsx`
+Required fields with real types (`CurrencyCode`, enum types); `| null` only for nullable columns. If the selector has
+modes, add the mode values here too:
+
 ```typescript
+export const {Entity}PickerModeValues = { PLAIN: 'plain', PRICED: 'priced' } as const;
+```
+
+---
+
+## Step 4: Frontend — Selector Component
+
+**File**: `src/selectors/{entity}/{Entity}Selector.tsx`
+```typescript
+import { Select, type SelectedOption, type SelectProps } from '@vritti/quantum-ui/Select';
+import type { DistributiveOmit } from '@vritti/quantum-ui/types/utility';
 import { forwardRef } from 'react';
-import { Select, type SelectProps } from '../../components/Select/Select';
+import type { {Entity}SelectFields } from '@/schemas/{entity}';
 
-export type {Entity}SelectorProps = Omit<SelectProps, 'optionsEndpoint'>;
+const ADDITIONAL_KEYS = 'code,currencyCode' as const;
 
-// Pre-configured Select for {entity} selection
-export const {Entity}Selector = forwardRef<HTMLButtonElement, {Entity}SelectorProps>((props, ref) => (
-  <Select
+// A {entity} picker's option: its code and currency
+export type {Entity}Option = SelectedOption<{Entity}SelectFields, typeof ADDITIONAL_KEYS>;
+
+export type {Entity}SelectorProps = DistributiveOmit<
+  SelectProps<{Entity}SelectFields, typeof ADDITIONAL_KEYS>,
+  'optionsEndpoint' | 'fieldKeys' | 'options' | 'params'
+> & {
+  // Lists only the {entities} under this parent
+  parentId?: string;
+};
+
+// Pre-configured Select for {entity} selection with async search
+export const {Entity}Selector = forwardRef<HTMLButtonElement, {Entity}SelectorProps>(({ parentId, ...props }, ref) => (
+  <Select<{Entity}SelectFields, typeof ADDITIONAL_KEYS>
     ref={ref}
     label="{Display Label}"
     placeholder="Select {display label}"
     searchable
-    optionsEndpoint="select-api/{entities}"
-    fieldKeys={{ valueKey: 'id', labelKey: 'name' }}
+    optionsEndpoint="{prefix}select-api/{entities}"
     {...props}
+    params={parentId ? { parentId } : {}}
+    fieldKeys={{ valueKey: 'id', labelKey: 'name', descriptionKey: 'code', additionalKeys: ADDITIONAL_KEYS }}
   />
 ));
 {Entity}Selector.displayName = '{Entity}Selector';
 ```
 
-If the entity has a `code` field worth showing, add `descriptionKey: 'code'` to `fieldKeys`.
+- **Keys are a literal** (`as const`) — a built string widens to `string` and fails to compile; a key not in the field
+  map fails to compile. Compose with template types: `` `${ADDITIONAL_KEYS},${EXTRA_KEYS}` as const ``.
+- **Named inputs, never `params`** — the selector omits `params` and maps its inputs to the server's query params
+  itself, sending each only when it applies.
+- `optionsEndpoint` / `fieldKeys` / `params` go **after** `{...props}` (owned); defaults before it.
+- No additionals → no generics and no `ADDITIONAL_KEYS`; `fieldKeys={{ valueKey: 'id', labelKey: 'name' }}`.
 
-**File**: `quantum-ui/lib/selects/{entity}/{Entity}Filter.tsx`
+**Modes** — when callers need different additionals, the props are a union on a fixed-literal `mode`, and each mode
+fixes its keys and its required inputs:
+
 ```typescript
+export type {Entity}SelectorProps =
+  | ({Entity}PickerProps<typeof ADDITIONAL_KEYS> & { mode?: typeof {Entity}PickerModeValues.PLAIN })
+  | ({Entity}PickerProps<typeof PRICED_KEYS> & { mode: typeof {Entity}PickerModeValues.PRICED; pricedItemId: string });
+
+export const {Entity}Selector = forwardRef<HTMLButtonElement, {Entity}SelectorProps>((props, ref) => {
+  if (props.mode === {Entity}PickerModeValues.PRICED) {
+    const { mode, pricedItemId, ...rest } = props;
+    return <Select<{Entity}SelectFields, typeof PRICED_KEYS> ref={ref} … {...rest} params={{ pricedItemId }} fieldKeys={{ …, additionalKeys: PRICED_KEYS }} />;
+  }
+  const { mode, ...rest } = props;
+  return <Select<{Entity}SelectFields, typeof ADDITIONAL_KEYS> ref={ref} … {...rest} fieldKeys={{ …, additionalKeys: ADDITIONAL_KEYS }} />;
+});
+```
+
+Callers write the literal: `<{Entity}Selector mode="priced" pricedItemId={itemId} onOptionSelect={(o) => o?.additionals.itemPrice} />`.
+
+---
+
+## Step 5: Frontend — Filter Component
+
+**File**: `src/selectors/{entity}/{Entity}Filter.tsx`
+```typescript
+import { SelectFilter, type SelectFilterProps } from '@vritti/quantum-ui/Select';
+import type { DistributiveOmit } from '@vritti/quantum-ui/types/utility';
 import { forwardRef } from 'react';
-import { SelectFilter, type SelectFilterProps } from '../../components/Select/SelectFilter';
 
-export type {Entity}FilterProps = Omit<SelectFilterProps, 'optionsEndpoint' | 'name'> & { name?: string };
+export type {Entity}FilterProps = DistributiveOmit<SelectFilterProps, 'optionsEndpoint' | 'name'> & { name?: string };
 
-// Pre-configured SelectFilter for {entity} filtering
+// Pre-configured SelectFilter for {entity} filtering with async search
 export const {Entity}Filter = Object.assign(
   forwardRef<HTMLButtonElement, {Entity}FilterProps>((props, ref) => (
     <SelectFilter
@@ -138,61 +204,37 @@ export const {Entity}Filter = Object.assign(
       name="{entityId}"
       label="{Display Label}"
       placeholder="Select {display label}"
-      optionsEndpoint="select-api/{entities}"
+      optionsEndpoint="{prefix}select-api/{entities}"
       fieldKeys={{ valueKey: 'id', labelKey: 'name' }}
       {...props}
     />
   )),
-  { displayName: '{Entity}Filter', defaultLabel: '{Display Label}' },
+  { displayName: '{Entity}Filter', defaultLabel: '{Display Label}', defaultName: '{entityId}' },
 );
 ```
 
----
+A filter that reads additionals (e.g. a context page reading the picked option's currency) takes the same field map
+and `as const` keys: `SelectFilterProps<{Entity}SelectFields, typeof ADDITIONAL_KEYS>`, and the page reads it via
+`useContextState<{Entity}Option>()`.
 
-## Step 4: Frontend — Register in quantum-ui
-
-Three files must be updated:
-
-### 4a. Barrel export
-
-**File**: `quantum-ui/lib/selects/index.ts` — add:
+**File**: `src/selectors/{entity}/index.ts`
 ```typescript
-export * from './{entity}';
+export { {Entity}Filter, type {Entity}FilterProps } from './{Entity}Filter';
+export { type {Entity}Option, {Entity}Selector, type {Entity}SelectorProps } from './{Entity}Selector';
 ```
 
-### 4b. Package.json exports
-
-**File**: `quantum-ui/package.json` — add in the `"exports"` object (alphabetical):
-```json
-"./selects/{entity}": {
-  "types": "./dist/lib/selects/{entity}/index.d.ts",
-  "import": "./dist/selects/{entity}.js"
-},
-```
-
-### 4c. Vite entry point
-
-**File**: `quantum-ui/vite.config.ts` — add in the `entry` object:
-```typescript
-'selects/{entity}': resolve(__dirname, 'lib/selects/{entity}/index.ts'),
-```
+Microfrontends that expose selectors to the host (e.g. commerce-mf → core-web `RemoteSelectors`) add the new one to
+their module-federation exposes and the host's remote wrapper.
 
 ---
 
-## Step 5: Build and Verify
+## Step 6: Build and Verify
 
-1. **Build quantum-ui**: `cd quantum-ui && pnpm build`
-   - Verify zero errors
-   - Verify `dist/selects/{entity}.js` exists in output
-
-2. **Type-check the server**: `cd {server}/apps/{app} && npx tsc --noEmit`
-   - Verify the new controller compiles
-
-3. **Test the import** works:
-   ```typescript
-   import { {Entity}Selector } from '@vritti/quantum-ui/selects/{entity}';
-   import { {Entity}Filter } from '@vritti/quantum-ui/selects/{entity}';
-   ```
+1. **Type-check the server**: `cd {server}/apps/{app} && npx tsc --noEmit`
+2. **Type-check the app**: `npx tsc --noEmit -p apps/<app>/tsconfig.json` — zero errors
+3. **Prove the typing**: temporarily misspell a key (`'currencyCod'`) and read an unasked field off the option — both
+   must fail to compile; then revert
+4. `pnpm biome check --write` on the touched files
 
 ---
 
@@ -200,10 +242,14 @@ export * from './{entity}';
 
 - [ ] `//` comments only (no JSDoc)
 - [ ] Every method has a one-liner `//` comment
-- [ ] No destructuring in Selector/Filter wrappers — defaults first, `{...props}` last
+- [ ] Selector lives in the app's `src/selectors/{entity}/`, never in quantum-ui
+- [ ] Additionals typed: field map in `src/schemas/{entity}.ts`, keys `as const`, `{Entity}Option` exported
+- [ ] Named inputs, `params` omitted from props; `mode` (fixed literals) when callers need different additionals
+- [ ] Defaults before `{...props}`, `optionsEndpoint` / `fieldKeys` / `params` after; destructure only own inputs + `mode`
+- [ ] No guards on `additionals` reads at call sites
 - [ ] `export const` for components
 - [ ] `forwardRef` with `displayName`
-- [ ] Filter uses `Object.assign` for `displayName` + `defaultLabel`
+- [ ] Filter uses `Object.assign` for `displayName` + `defaultLabel` + `defaultName`
 - [ ] Controller is thin: log + one service call
 - [ ] Exceptions from `@vritti/api-sdk`, not `@nestjs/common`
 
@@ -226,4 +272,4 @@ Static selectors (no backend): Currency, Locale, Timezone — use `options` prop
 
 ---
 
-Now implement the selector for the entity the user described. Read the existing domain service and DB schema first, then build in order: service method → controller → quantum-ui components → registration → build.
+Now implement the selector for the entity the user described. Read the existing domain service and DB schema first, then build in order: service method → controller → field map → selector → filter → typecheck.

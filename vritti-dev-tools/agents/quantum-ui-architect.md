@@ -25,6 +25,15 @@ Form field components MUST emit a real clear sentinel so a cleared optional fiel
 - number `TextField` (`type="number"`) → emit `NaN` on clear (NOT `null`). The shared `zodNumericField` (`lib/utils/zod.ts`) is NaN-aware: nullable branch maps NaN→null, required branch maps NaN→"Required". Changing this to `null` breaks the required message — keep it `NaN`.
 - `zodNumericField(options)` is the source of truth for numeric validation (`required`/`integer`/`positive`/`nonZero`/`min`/`max`/`nullable` + `*Message`); keep the web and native copies identical. When adding/altering a field component, preserve this contract and keep it mirrored with quantum-ui-native.
 
+## Select typed-additionals contract (`lib/components/Select`, ≥ 0.7.0)
+`option.additionals` is typed from the `fieldKeys.additionalKeys` string — there is no untyped `Record<string, …>` fallback. Keep it that way when touching any select:
+- `types.ts`: `SelectOption<TAdditionals = NoSelectFields>` (`additionals` optional only when there are no fields), `AnySelectOption` for internals, `AdditionalKeysOf<'a,b'>` → `'a' | 'b'`, `KnownAdditionalKeys` (rejects typos, unknown keys and a non-literal `string`), `SelectFieldKeys<TFields, TKeys>`, and `SelectedOption<TFields, TKeys>` (a `Pick` of the field map, distributive over a union of key lists).
+- `Select` / `SelectFilter` take `<TFields = NoSelectFields, TKeys = never>` and thread them into `fieldKeys`, `options`, `onOptionSelect`, `onOptionsSelect`, `onSelectionRefresh`, `transformLabel`, `transformDescription` and `renderOption`. `SingleSelect` / `MultiSelect` / their filters and `useSingleSelect` / `useMultiSelect` are generic over `TOption extends AnySelectOption`; `useSelect` stays on `AnySelectOption`.
+- Generic `forwardRef` components are exported through a cast: `as (<TFields extends object = NoSelectFields, TKeys extends string = never>(props: SelectProps<TFields, TKeys> & RefAttributes<HTMLButtonElement>) => ReactElement | null) & { displayName?: string }`.
+- `useContextState<TOption>()` returns `ContextStateInstance<TOption>`; selects accept a `SelectContextInstance` (readonly `AnySelectOption[]` `selectedOptions`, contravariant `setSelectedOptions`) so a context holding a narrower option view still binds.
+- `SelectProps` / `SelectFilterProps` stay single shapes with `multiple?: boolean` — modes are an app-selector concern layered on with `DistributiveOmit`.
+- Type tests live in `lib/components/Select/selectTypes.test.ts` (`tsc`-checked; reads of `declare const` values go inside a function so the test doesn't hit a runtime ReferenceError). Add a case for any new typed surface; changing the typing is a breaking change → minor bump.
+
 ## Critical Pre-Work Requirements
 
 Before making ANY changes, you MUST:
