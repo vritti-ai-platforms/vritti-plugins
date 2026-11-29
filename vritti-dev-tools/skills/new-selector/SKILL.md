@@ -43,14 +43,15 @@ findForSelectOptions(query: SelectOptionsQueryDto): Promise<SelectQueryResult> {
     label: { default: 'name', allowed: { name: {entities}.name } },
     description: { default: 'code', allowed: { code: {entities}.code } }, // omit when there is none
     searchKeys: ['name', 'code'],
-    orderBy: { name: 'asc' },
+    orderBy: { default: 'name', allowed: { name: {entities}.name, code: {entities}.code } },
   });
 }
 ```
 
-Extra fields go in `allowedAdditionals` (a value read through a join names its `{ table, on }` — added as a left join
-only when requested); a grouping goes in `groupId` with its `groups`; caller-chosen sorts in `allowedOrderBy`. Never
-`query.valueKey || 'id'` or a pass-through `query.additionalKeys`.
+Extra fields go in `additionals: { allowed }` (a value read through a join names its `{ table, on }` — added as a left
+join only when requested); a grouping goes in `groupId` with its `groups`; the order in `orderBy: { default, allowed }`
+(required — master data by name, documents newest first, stock by first expiry). Never `query.valueKey || 'id'` or a
+pass-through `query.additionalKeys`.
 
 **File**: `modules/domain/{entity}/services/{entity}.service.ts`
 
@@ -140,7 +141,7 @@ import type { {Entity}SelectFields, {Entity}SelectSource } from '@/schemas/{enti
 
 const ADDITIONAL_KEYS = 'currencyCode,parentId' as const;
 
-const DEFAULTS: SelectorDefaults<{Entity}SelectFields, {Entity}SelectSource, typeof ADDITIONAL_KEYS> = {
+const DEFAULTS: SelectorDefaults<{Entity}SelectFields, typeof ADDITIONAL_KEYS, {Entity}SelectSource, {Entity}SelectSort> = {
   fieldKeys: { valueKey: 'id', labelKey: 'name', descriptionKey: 'code', additionalKeys: ADDITIONAL_KEYS },
 };
 
@@ -148,10 +149,11 @@ export type {Entity}Option = SelectedOption<{Entity}SelectFields, typeof ADDITIO
 
 export type {Entity}SelectorProps<TKeys extends string = never, TClearable extends boolean = false> = SelectorProps<
   {Entity}SelectFields,
-  {Entity}SelectSource,
   TKeys,
+  {Entity}SelectSource,
   typeof ADDITIONAL_KEYS,
-  TClearable
+  TClearable,
+  {Entity}SelectSort
 > & { parentId?: string };
 
 // Pre-configured Select for {entity} selection with async search
@@ -161,7 +163,7 @@ export function {Entity}Selector<TKeys extends string = never, TClearable extend
   ...props
 }: {Entity}SelectorProps<TKeys, TClearable>) {
   return (
-    <Select<{Entity}SelectFields, SelectorKeys<TKeys, typeof ADDITIONAL_KEYS>, {Entity}SelectSource, TClearable>
+    <Select<{Entity}SelectFields, SelectorKeys<TKeys, typeof ADDITIONAL_KEYS>, {Entity}SelectSource, TClearable, {Entity}SelectSort>
       label="{Display Label}"
       placeholder="Select {display label}"
       searchable
@@ -175,9 +177,10 @@ export function {Entity}Selector<TKeys extends string = never, TClearable extend
 ```
 
 - No default additionals → `NoAdditionalKeys` instead of `typeof ADDITIONAL_KEYS`; drop the const.
+- `{Entity}SelectSort` (in the schema, beside `{Entity}SelectSource`) lists the server select's `orderBy.allowed` keys.
 - `TClearable` is the usage's `clearable`, inferred (`false` / left out → the handler gets the option; `true` or computed →
-  option or `null`). A selector clearable by default uses `ClearableSelectorProps` + `ClearableSelect` (`TClearable =
-  true`) and never passes `clearable` itself.
+  option or `null`). A selector is never clearable by default: the usage that may clear
+  passes `clearable`.
 - Default rendering (`transformDescription`, `renderOption`, …) goes in `DEFAULTS.rendering`.
 - With modes: props are a union on `mode`, one `SelectorDefaults` per mode, and `params` carries `mode` (see the rule).
 - A usage may pass `fieldKeys` (each key replaces the default) and rendering props; one that passes `fieldKeys` must
@@ -200,20 +203,26 @@ import {
 } from '@vritti/quantum-ui/Select';
 import type { {Entity}SelectFields, {Entity}SelectSource } from '@/schemas/{entity}';
 
-const DEFAULTS: SelectorDefaults<{Entity}SelectFields, {Entity}SelectSource, NoAdditionalKeys> = {
+const DEFAULTS: SelectorDefaults<{Entity}SelectFields, NoAdditionalKeys, {Entity}SelectSource, {Entity}SelectSort> = {
   fieldKeys: { valueKey: 'id', labelKey: 'name' },
 };
 
-export type {Entity}FilterProps<TKeys extends string = never> = SelectorFilterProps<
+export type {Entity}FilterProps<TKeys extends string = never, TClearable extends boolean = true> = SelectorFilterProps<
   {Entity}SelectFields,
+  TKeys,
   {Entity}SelectSource,
-  TKeys
+  NoAdditionalKeys,
+  TClearable,
+  {Entity}SelectSort
 >;
 
 // Pre-configured SelectFilter for {entity} filtering with async search
-export function {Entity}Filter<TKeys extends string = never>({ fieldKeys, ...props }: {Entity}FilterProps<TKeys>) {
+export function {Entity}Filter<TKeys extends string = never, TClearable extends boolean = true>({
+  fieldKeys,
+  ...props
+}: {Entity}FilterProps<TKeys, TClearable>) {
   return (
-    <SelectFilter<{Entity}SelectFields, SelectorKeys<TKeys, NoAdditionalKeys>, {Entity}SelectSource>
+    <SelectFilter<{Entity}SelectFields, SelectorKeys<TKeys, NoAdditionalKeys>, {Entity}SelectSource, TClearable, {Entity}SelectSort>
       name="{entityId}"
       label="{Display Label}"
       placeholder="Select {display label}"

@@ -39,7 +39,7 @@ export class ZoneTableResponseDto extends TableResponseDto<ZoneDto> {
 
 ## 2. Repository — `findAllForTable` using `findAllAndCount`
 
-Use the base class `this.findAllAndCount<T>()` which supports `select`, `leftJoins`, `groupBy`, `where`, `orderBy`, `limit`, `offset`. It runs count + data queries in parallel.
+Use the base class `this.findAllAndCount<T>()` which supports `select`, `joins`, `groupBy`, `where`, `orderBy`, `limit`, `offset`. It runs count + data queries in parallel.
 
 **Simple case — no joins:**
 ```typescript
@@ -53,7 +53,7 @@ async findAllForTable(options: {
 }
 ```
 
-**With joins and aggregations — use `leftJoins` + `groupBy` + `array_agg`:**
+**With joins and aggregations — use `joins` + `groupBy` + `array_agg`:**
 
 ```typescript
 import { countDistinct, eq, sql } from '@vritti/api-sdk/drizzle-orm';
@@ -90,7 +90,7 @@ async findAllForTable(options: {
       }),
       appFeatureCount: countDistinct(appFeatures.id),
     },
-    leftJoins: [
+    joins: [
       { table: featurePermissions, on: eq(featurePermissions.featureId, features.id) },
       { table: featureMicrofrontends, on: eq(featureMicrofrontends.featureId, features.id) },
       { table: microfrontends, on: eq(microfrontends.id, featureMicrofrontends.microfrontendId) },
@@ -111,8 +111,7 @@ async findAllForTable(options: {
 | `orderBy` | `SQL[]` | ORDER BY clauses |
 | `limit` | `number` | LIMIT |
 | `offset` | `number` | OFFSET |
-| `leftJoin` | `{ table, on }` | Single LEFT JOIN (legacy) |
-| `leftJoins` | `{ table, on }[]` | Multiple LEFT JOINs |
+| `joins` | `{ table, on, type?, lateral? }[]` | Joins in the order given; LEFT unless `type: 'inner'`; a `lateral` subquery reads the joins before it |
 | `groupBy` | `(Column \| SQL)[]` | GROUP BY clause |
 
 ### PostgreSQL array aggregation with `.mapWith()`
@@ -496,7 +495,7 @@ Converts `Record<string, unknown>[]` to a spreadsheet `Buffer` in the given form
 ## Canonical references
 
 **Backend — Features module** (joined table + import/export):
-- `cloud-server/src/modules/domain/version/feature/root/repositories/feature.repository.ts` — `findAllForTable` with `leftJoins` + `groupBy` + `array_agg`
+- `cloud-server/src/modules/domain/version/feature/root/repositories/feature.repository.ts` — `findAllForTable` with `joins` + `groupBy` + `array_agg`
 - `cloud-server/src/modules/domain/version/feature/root/services/feature.service.ts` — `findForTable`, `importFromFile`, `exportToBuffer`
 - `cloud-server/src/modules/admin-api/version/feature/root/controllers/feature.controller.ts` — table + import + export endpoints
 
@@ -520,7 +519,7 @@ Converts `Record<string, unknown>[]` to a spreadsheet `Buffer` in the given form
 - `cloud-web/src/pages/admin/industries/IndustriesPage.tsx`
 
 **Shared SDK types:**
-- `api-sdk/src/database/repositories/primary-base.repository.ts` — `findAllAndCount` with `leftJoins` + `groupBy`
+- `api-sdk/src/database/repositories/primary-base.repository.ts` — `findAllAndCount` with `joins` + `groupBy`
 - `api-sdk/src/database/dto/table-response.dto.ts` — `TableResponseDto<T>`
 - `api-sdk/src/conditions/filter.processor.ts` — `FilterProcessor`, `FieldMap` (import from `@vritti/api-sdk/conditions`)
 - `@vritti/api-sdk/xlsx` — `buildExportBuffer`, `ExportFormat`, `getExportMimeType`, `getExportExt`
