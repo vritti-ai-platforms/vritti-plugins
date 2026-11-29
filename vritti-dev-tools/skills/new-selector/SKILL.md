@@ -26,9 +26,31 @@ If any of these are unclear from the user's request, **ask before proceeding**.
 
 ---
 
-## Step 1: Backend — Domain Service Method
+## Step 1: Backend — Repository allow-lists + Domain Service Method
 
-Add `findForSelect` to the entity's existing domain service.
+Every field a caller can shape is an **allow-list the select declares** (`.claude/rules/select-queries.md`): value,
+label, description, groupId, additionals and sort. A key outside a list is a 400. Declare exactly the keys this
+selector's callers will send (Step 3's `fieldKeys`), with the columns from the schema.
+
+**File**: `modules/domain/{entity}/repositories/{entity}.repository.ts`
+
+```typescript
+// Returns {entity} options for the select component
+findForSelectOptions(query: SelectOptionsQueryDto): Promise<SelectQueryResult> {
+  return this.findForSelect({
+    ...selectPageOptions(query), // paging + search + the caller's keys (`requested`)
+    value: { default: 'id', allowed: { id: {entities}.id } },
+    label: { default: 'name', allowed: { name: {entities}.name } },
+    description: { default: 'code', allowed: { code: {entities}.code } }, // omit when there is none
+    searchKeys: ['name', 'code'],
+    orderBy: { name: 'asc' },
+  });
+}
+```
+
+Extra fields go in `allowedAdditionals` (a value read through a join names its `{ table, on }` — added as a left join
+only when requested); a grouping goes in `groupId` with its `groups`; caller-chosen sorts in `allowedOrderBy`. Never
+`query.valueKey || 'id'` or a pass-through `query.additionalKeys`.
 
 **File**: `modules/domain/{entity}/services/{entity}.service.ts`
 
@@ -36,22 +58,11 @@ Add `findForSelect` to the entity's existing domain service.
 // Returns paginated {entity} options for the select component
 findForSelect(query: SelectOptionsQueryDto): Promise<SelectQueryResult> {
   this.logger.log(`Fetched {entity} select options (limit: ${query.limit}, offset: ${query.offset})`);
-  return this.{entity}Repository.findForSelect({
-    value: query.valueKey || 'id',
-    label: query.labelKey || 'name',
-    description: query.descriptionKey,
-    groupId: query.groupIdKey,
-    search: query.search,
-    limit: query.limit,
-    offset: query.offset,
-    values: query.values,
-    excludeIds: query.excludeIds,
-    orderBy: { name: 'asc' },
-  });
+  return this.{entity}Repository.findForSelectOptions(query);
 }
 ```
 
-Import `SelectOptionsQueryDto` and `SelectQueryResult` from `@vritti/api-sdk`. The `findForSelect` method is inherited from `PrimaryBaseRepository` — no repository changes needed.
+Import `SelectOptionsQueryDto`, `SelectQueryResult` and `selectPageOptions` from `@vritti/api-sdk/select`.
 
 ---
 
@@ -92,30 +103,24 @@ export class {Entity}SelectController {
 
 ---
 
-## Step 3: Frontend — Field map
+## Step 3: Frontend — Source union and field map
 
-Selectors live in the consuming app: `src/selectors/{entity}/`, imported as `@/selectors/{entity}`. quantum-ui keeps
-only the base `Select` / `SelectFilter` (and static-data selectors) — never add an entity selector there. Read
+Selectors live in the consuming app: `src/selectors/{entity}/`, imported as `@/selectors/{entity}`. Read
 `.claude/rules/select-filter-conventions.md` first.
 
-If the pickers read additionals, declare what the endpoint returns once, next to the entity's schemas:
-
-**File**: `src/schemas/{entity}.ts`
+**File**: `src/schemas/{entity}.ts` — mirror the server's allow-lists from Step 1:
 ```typescript
-// What {prefix}select-api/{entities} returns as additionals
+export type {Entity}SelectSource = 'id' | 'name' | 'code';
+
 export interface {Entity}SelectFields {
-  code: string;
   currencyCode: CurrencyCode;
   parentId: string | null;
 }
 ```
 
-Required fields with real types (`CurrencyCode`, enum types); `| null` only for nullable columns. If the selector has
-modes, add the mode values here too:
-
-```typescript
-export const {Entity}PickerModeValues = { PLAIN: 'plain', PRICED: 'priced' } as const;
-```
+`{Entity}SelectSource` = the keys allowed for value / label / description; `{Entity}SelectFields` = the allow-listed
+additionals with real types (`| null` only for nullable columns). A select with modes gets one field map per mode and
+`export const {Entity}PickerModeValues = { … } as const` matching the server's mode names.
 
 ---
 
@@ -123,66 +128,61 @@ export const {Entity}PickerModeValues = { PLAIN: 'plain', PRICED: 'priced' } as 
 
 **File**: `src/selectors/{entity}/{Entity}Selector.tsx`
 ```typescript
-import { Select, type SelectedOption, type SelectProps } from '@vritti/quantum-ui/Select';
-import type { DistributiveOmit } from '@vritti/quantum-ui/types/utility';
-import { forwardRef } from 'react';
-import type { {Entity}SelectFields } from '@/schemas/{entity}';
+import {
+  Select,
+  type SelectedOption,
+  type SelectorDefaults,
+  type SelectorKeys,
+  type SelectorProps,
+  selectorProps,
+} from '@vritti/quantum-ui/Select';
+import type { {Entity}SelectFields, {Entity}SelectSource } from '@/schemas/{entity}';
 
-const ADDITIONAL_KEYS = 'code,currencyCode' as const;
+const ADDITIONAL_KEYS = 'currencyCode,parentId' as const;
 
-// A {entity} picker's option: its code and currency
-export type {Entity}Option = SelectedOption<{Entity}SelectFields, typeof ADDITIONAL_KEYS>;
-
-export type {Entity}SelectorProps = DistributiveOmit<
-  SelectProps<{Entity}SelectFields, typeof ADDITIONAL_KEYS>,
-  'optionsEndpoint' | 'fieldKeys' | 'options' | 'params'
-> & {
-  // Lists only the {entities} under this parent
-  parentId?: string;
+const DEFAULTS: SelectorDefaults<{Entity}SelectFields, {Entity}SelectSource, typeof ADDITIONAL_KEYS> = {
+  fieldKeys: { valueKey: 'id', labelKey: 'name', descriptionKey: 'code', additionalKeys: ADDITIONAL_KEYS },
 };
 
+export type {Entity}Option = SelectedOption<{Entity}SelectFields, typeof ADDITIONAL_KEYS>;
+
+export type {Entity}SelectorProps<TKeys extends string = never, TClearable extends boolean = false> = SelectorProps<
+  {Entity}SelectFields,
+  {Entity}SelectSource,
+  TKeys,
+  typeof ADDITIONAL_KEYS,
+  TClearable
+> & { parentId?: string };
+
 // Pre-configured Select for {entity} selection with async search
-export const {Entity}Selector = forwardRef<HTMLButtonElement, {Entity}SelectorProps>(({ parentId, ...props }, ref) => (
-  <Select<{Entity}SelectFields, typeof ADDITIONAL_KEYS>
-    ref={ref}
-    label="{Display Label}"
-    placeholder="Select {display label}"
-    searchable
-    optionsEndpoint="{prefix}select-api/{entities}"
-    {...props}
-    params={parentId ? { parentId } : {}}
-    fieldKeys={{ valueKey: 'id', labelKey: 'name', descriptionKey: 'code', additionalKeys: ADDITIONAL_KEYS }}
-  />
-));
-{Entity}Selector.displayName = '{Entity}Selector';
+export function {Entity}Selector<TKeys extends string = never, TClearable extends boolean = false>({
+  parentId,
+  fieldKeys,
+  ...props
+}: {Entity}SelectorProps<TKeys, TClearable>) {
+  return (
+    <Select<{Entity}SelectFields, SelectorKeys<TKeys, typeof ADDITIONAL_KEYS>, {Entity}SelectSource, TClearable>
+      label="{Display Label}"
+      placeholder="Select {display label}"
+      searchable
+      {...selectorProps(DEFAULTS, fieldKeys)}
+      {...props}
+      optionsEndpoint="{prefix}select-api/{entities}"
+      params={parentId ? { parentId } : {}}
+    />
+  );
+}
 ```
 
-- **Keys are a literal** (`as const`) — a built string widens to `string` and fails to compile; a key not in the field
-  map fails to compile. Compose with template types: `` `${ADDITIONAL_KEYS},${EXTRA_KEYS}` as const ``.
-- **Named inputs, never `params`** — the selector omits `params` and maps its inputs to the server's query params
-  itself, sending each only when it applies.
-- `optionsEndpoint` / `fieldKeys` / `params` go **after** `{...props}` (owned); defaults before it.
-- No additionals → no generics and no `ADDITIONAL_KEYS`; `fieldKeys={{ valueKey: 'id', labelKey: 'name' }}`.
-
-**Modes** — when callers need different additionals, the props are a union on a fixed-literal `mode`, and each mode
-fixes its keys and its required inputs:
-
-```typescript
-export type {Entity}SelectorProps =
-  | ({Entity}PickerProps<typeof ADDITIONAL_KEYS> & { mode?: typeof {Entity}PickerModeValues.PLAIN })
-  | ({Entity}PickerProps<typeof PRICED_KEYS> & { mode: typeof {Entity}PickerModeValues.PRICED; pricedItemId: string });
-
-export const {Entity}Selector = forwardRef<HTMLButtonElement, {Entity}SelectorProps>((props, ref) => {
-  if (props.mode === {Entity}PickerModeValues.PRICED) {
-    const { mode, pricedItemId, ...rest } = props;
-    return <Select<{Entity}SelectFields, typeof PRICED_KEYS> ref={ref} … {...rest} params={{ pricedItemId }} fieldKeys={{ …, additionalKeys: PRICED_KEYS }} />;
-  }
-  const { mode, ...rest } = props;
-  return <Select<{Entity}SelectFields, typeof ADDITIONAL_KEYS> ref={ref} … {...rest} fieldKeys={{ …, additionalKeys: ADDITIONAL_KEYS }} />;
-});
-```
-
-Callers write the literal: `<{Entity}Selector mode="priced" pricedItemId={itemId} onOptionSelect={(o) => o?.additionals.itemPrice} />`.
+- No default additionals → `NoAdditionalKeys` instead of `typeof ADDITIONAL_KEYS`; drop the const.
+- `TClearable` is the usage's `clearable`, inferred (`false` / left out → the handler gets the option; `true` or computed →
+  option or `null`). A selector clearable by default uses `ClearableSelectorProps` + `ClearableSelect` (`TClearable =
+  true`) and never passes `clearable` itself.
+- Default rendering (`transformDescription`, `renderOption`, …) goes in `DEFAULTS.rendering`.
+- With modes: props are a union on `mode`, one `SelectorDefaults` per mode, and `params` carries `mode` (see the rule).
+- A usage may pass `fieldKeys` (each key replaces the default) and rendering props; one that passes `fieldKeys` must
+  pass `renderOption` too (`SingleSelectRow` / `MultiSelectRow` for the plain look). A binding that needs a fixed
+  component passes `{Entity}Selector<never>`.
 
 ---
 
@@ -190,41 +190,43 @@ Callers write the literal: `<{Entity}Selector mode="priced" pricedItemId={itemId
 
 **File**: `src/selectors/{entity}/{Entity}Filter.tsx`
 ```typescript
-import { SelectFilter, type SelectFilterProps } from '@vritti/quantum-ui/Select';
-import type { DistributiveOmit } from '@vritti/quantum-ui/types/utility';
-import { forwardRef } from 'react';
+import {
+  type NoAdditionalKeys,
+  SelectFilter,
+  type SelectorDefaults,
+  type SelectorFilterProps,
+  type SelectorKeys,
+  selectorFilterProps,
+} from '@vritti/quantum-ui/Select';
+import type { {Entity}SelectFields, {Entity}SelectSource } from '@/schemas/{entity}';
 
-export type {Entity}FilterProps = DistributiveOmit<SelectFilterProps, 'optionsEndpoint' | 'name'> & { name?: string };
+const DEFAULTS: SelectorDefaults<{Entity}SelectFields, {Entity}SelectSource, NoAdditionalKeys> = {
+  fieldKeys: { valueKey: 'id', labelKey: 'name' },
+};
+
+export type {Entity}FilterProps<TKeys extends string = never> = SelectorFilterProps<
+  {Entity}SelectFields,
+  {Entity}SelectSource,
+  TKeys
+>;
 
 // Pre-configured SelectFilter for {entity} filtering with async search
-export const {Entity}Filter = Object.assign(
-  forwardRef<HTMLButtonElement, {Entity}FilterProps>((props, ref) => (
-    <SelectFilter
-      ref={ref}
+export function {Entity}Filter<TKeys extends string = never>({ fieldKeys, ...props }: {Entity}FilterProps<TKeys>) {
+  return (
+    <SelectFilter<{Entity}SelectFields, SelectorKeys<TKeys, NoAdditionalKeys>, {Entity}SelectSource>
       name="{entityId}"
       label="{Display Label}"
       placeholder="Select {display label}"
-      optionsEndpoint="{prefix}select-api/{entities}"
-      fieldKeys={{ valueKey: 'id', labelKey: 'name' }}
+      {...selectorFilterProps(DEFAULTS, fieldKeys)}
       {...props}
+      optionsEndpoint="{prefix}select-api/{entities}"
     />
-  )),
-  { displayName: '{Entity}Filter', defaultLabel: '{Display Label}', defaultName: '{entityId}' },
-);
+  );
+}
+{Entity}Filter.displayName = '{Entity}Filter';
+{Entity}Filter.defaultLabel = '{Display Label}';
+{Entity}Filter.defaultName = '{entityId}';
 ```
-
-A filter that reads additionals (e.g. a context page reading the picked option's currency) takes the same field map
-and `as const` keys: `SelectFilterProps<{Entity}SelectFields, typeof ADDITIONAL_KEYS>`, and the page reads it via
-`useContextState<{Entity}Option>()`.
-
-**File**: `src/selectors/{entity}/index.ts`
-```typescript
-export { {Entity}Filter, type {Entity}FilterProps } from './{Entity}Filter';
-export { type {Entity}Option, {Entity}Selector, type {Entity}SelectorProps } from './{Entity}Selector';
-```
-
-Microfrontends that expose selectors to the host (e.g. commerce-mf → core-web `RemoteSelectors`) add the new one to
-their module-federation exposes and the host's remote wrapper.
 
 ---
 
@@ -243,13 +245,13 @@ their module-federation exposes and the host's remote wrapper.
 - [ ] `//` comments only (no JSDoc)
 - [ ] Every method has a one-liner `//` comment
 - [ ] Selector lives in the app's `src/selectors/{entity}/`, never in quantum-ui
-- [ ] Additionals typed: field map in `src/schemas/{entity}.ts`, keys `as const`, `{Entity}Option` exported
-- [ ] Named inputs, `params` omitted from props; `mode` (fixed literals) when callers need different additionals
-- [ ] Defaults before `{...props}`, `optionsEndpoint` / `fieldKeys` / `params` after; destructure only own inputs + `mode`
+- [ ] Server: every field an allow-list (`select-queries.md`); modes = a DTO per mode + `@SelectModeQuery` / `@SelectModePayload`
+- [ ] Source union + field map in `src/schemas/{entity}.ts` mirror the server; keys `as const`; `{Entity}Option` exported
+- [ ] `SelectorDefaults` hold default keys + rendering; `{...selectorProps(DEFAULTS, fieldKeys)}` → `{...props}` → `optionsEndpoint` / `params`
+- [ ] Named inputs; `params` owned by the selector (and carries `mode` on a moded endpoint)
 - [ ] No guards on `additionals` reads at call sites
-- [ ] `export const` for components
-- [ ] `forwardRef` with `displayName`
-- [ ] Filter uses `Object.assign` for `displayName` + `defaultLabel` + `defaultName`
+- [ ] Generic `export function` components, no `forwardRef`; filters assign `displayName` / `defaultLabel` / `defaultName`
+- [ ] No comments on types, type members, constants or between props
 - [ ] Controller is thin: log + one service call
 - [ ] Exceptions from `@vritti/api-sdk`, not `@nestjs/common`
 
