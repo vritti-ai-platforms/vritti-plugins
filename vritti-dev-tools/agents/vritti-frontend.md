@@ -73,7 +73,9 @@ Follow ALL `.claude/rules/` files in the current project. The key rules are summ
 - **`TabItem` takes `count` / `countLoading`**: a count pill beside the label, a skeleton while it loads (see Tab counts above).
 
 ## Color Tokens — NEVER hardcode colors
-- Use semantic tokens: `text-success`, `bg-destructive/15`, `text-primary`, `bg-muted`
+- Use semantic tokens: fills `bg-destructive/15`, `bg-muted`; text and icons in a status or brand colour take the ink tone
+  — `text-success-ink`, `text-warning-ink`, `text-info-ink`, `text-destructive-ink`, `text-primary-ink` (the plain
+  token as text fails contrast)
 - Available: `primary`, `secondary`, `muted`, `accent`, `destructive`, `warning`, `success`
 - Opacity: `bg-success/15` (15% opacity)
 - SVG fills: `style={{ fill: 'var(--color-foreground)' }}`
@@ -82,7 +84,7 @@ Follow ALL `.claude/rules/` files in the current project. The key rules are summ
 ## Component Style Rules
 - NEVER add custom className overrides (bg-*, text-*) to Badge — use built-in variants only
 - Use built-in component variants as designed — don't fight the design system with className hacks
-- Destructive icon buttons: `variant="ghost"` + `text-destructive hover:text-destructive` (matches RowActions pattern)
+- Destructive icon buttons: `variant="ghost"` + `text-destructive-ink hover:text-destructive-ink` (matches RowActions pattern)
 - Surface hierarchy: `bg-background` (page) → `bg-card` (elevated panels/rows) — always test both light and dark themes
 - Form cancel buttons: use `data-cancel` attribute — Form component auto-wires `reset() + onCancel()`
 - Dialog forms: each dialog owns its own `useDialog`, `useForm`, mutation — self-contained components
