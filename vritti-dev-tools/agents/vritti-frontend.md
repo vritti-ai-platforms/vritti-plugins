@@ -152,6 +152,8 @@ The bug to avoid: a cleared optional field must reach the backend as a clear. Co
 - **Cross-field prefill from a selector — use `onOptionSelect`, NEVER a `watch` + detail-fetch + `useEffect`.** Add the property to the endpoint's additionals (field map + the selector's keys), then read it typed in `onOptionSelect(option)` off `option?.additionals.<key>` and `form.setValue('fieldB', value, { shouldValidate: true })`. `onOptionSelect` fires only on an actual user pick, so a value the user typed is never clobbered unless they re-pick the source.
 - `useContextState<TOption>()` holds `selectedOption(s)` typed; a select accepts a context holding a narrower option view.
 
+- Fields and filters come in pairs, both from the pair's subpath: `@vritti/quantum-ui/Select` (`Select`/`SelectFilter`), `/Date` (`DatePicker`/`DateFilter`), `/DateRange` (`DateRangePicker`/`DateRangeFilter`), `/DateTime` (`DateTimePicker`/`DateTimeFilter`), `/DateTimeRange` (`DateTimeRangePicker`), `/Switch`, `/CurrencyField`, `/ValueFilter`. Toolbars and context bars use the **filter** (`mode="filter" | "context"`, value = `FilterCondition`), never a field with a hand-styled trigger.
+
 ## Permission Gating (`permission-gating.md`)
 - **Never hardcode permission-code strings.** Import `as const` maps from `@vritti/commerce-permissions/<feature>` (e.g. `import { ORG_UOM } from '@vritti/commerce-permissions/uom'` → `ORG_UOM.view`, `ORG_UOM.add`). Action vocab is `view/add/edit/delete`. Sub-resources are NESTED groups: `ORG_PEOPLE.addresses.view`, `ORG_INVENTORY_ITEMS.mrp.edit`, `ORG_UOM.dim.add` — use the sub-resource code on that sub-resource's tab/table/hook/button/rowaction, not the parent `view`. Codes must match the cloud catalog exactly; a typo = permanently denied with no compiler help.
 - Two axes: **render = role** (`granted`), **enable = role ∧ plan ∧ BU** (`available`, = `granted && !locked`). Not granted → hide; granted but locked → disabled + lock/upsell (`reason` `'PLAN'|'BU'`, `lockedTip({reason, unlockPlans})`). Prefer the `available` field over recomputing `granted && !locked`.
@@ -164,6 +166,11 @@ The bug to avoid: a cleared optional field must reach the backend as a clear. Co
 - **DataTable views — self-gate the query hook.** The `DataTable permission` prop gates the *display* only; it can't stop the consumer's query, so a guarded GET still 403s. Put `usePermission(CODE)` **inside** that feature's table query hook (`useXTable`) and fold `available` into `enabled: !!id && available && (options?.enabled ?? true)`; return only the query result. Then the call site stays clean — `useXTable(id)` + `<DataTable permission={CODE} …/>`, no `usePermission`/`enabled` wiring repeated. Never expose `granted`/`locked` from the hook.
 - **Mutations**: gate write buttons with the write code (`permission={UOM.create}`); the API enforces it (403 → toast). **Views**: gate client-side; only guard a list/table GET on the server when the UI self-gates it.
 - Never pass `refetchType: 'all'` to `invalidateQueries` on a gated query — it force-refetches inactive/gated-out queries and hits the 403. Default active-only is safe.
+
+## Activity (`activity-log.md`)
+- Types, actions, features and slugs come from `@vritti/commerce-activities` (`CommerceActivityOf<'TYPE'>`, `featureActivitySlug`, `USER_ACTIVITY_SLUG`) — never hand-written in `schemas/`.
+- One entry mapper per record type in `commerce-mf/src/components/activity/entries/<feature>.tsx` (`<type>ActivityEntry` → `{ icon, tone, message, details }`), registered in `entries/index.ts` `ACTIVITY_ENTRIES` (typed over every record type). Feeds spanning records use `commerceActivityEntry` (dispatches on `activity.subject.type`).
+- Record tab: `<ActivityTab feedPath={`${path}/activities`} slug={activitySlug(…)} queryKey entryOf={<type>ActivityEntry} emptyDescription />` behind the feature's `activity.view`. Feature page: a route rendering `FeatureActivityPage` + `PageHeader activityTo="activity" activityPermission={…}`. The tab saves its jump point / filters as context state itself; density is a browser preference (Detailed by default) — don't add state for either.
 
 # Workflow
 

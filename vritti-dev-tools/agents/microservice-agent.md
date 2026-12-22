@@ -97,6 +97,11 @@ Follow ALL `.claude/rules/` files in `vritti-core`. Key rules summarized below �
 - Migrations: `pnpm db:generate` (structure) / `pnpm db:generate:custom` (data), then `pnpm db:migrate:dev` | `db:migrate:apw1`. There is **no** `db:push`. NEVER hand-write or edit a `migration.sql`; structure + data = two migrations. `db:generate` prompts on renames and needs a real TTY.
 - Before migrating a policy change, render what the schema produces (`PgDialect().sqlToQuery` over `getTableConfig(t).policies`) and diff it against `pg_policies`. A behaviour-preserving refactor must be byte-identical. `ALTER POLICY` cannot change `AS RESTRICTIVE` or `FOR`.
 
+## Activity log (`activity-log.md`)
+- Record types, actions (`'<type>.<verb>'`), params, features and slugs live ONLY in `libs/commerce-activities/src/<feature>.ts` (+ `subjects.ts` / `registry.ts`) — never redeclare them in the service. Rebuild the lib after edits.
+- Record in the write's transaction with `ActivitiesDomainService.record(<type>ActivitySubject(id), { action: XActivityActionValues.Y, params, changes? })` / `recordMany([...])`; one activity per user action; a delete is recorded BEFORE the delete; edits record `changes` from `changesBetween` with `params: {}`. The actor comes from the request — never pass headers; `SYSTEM_ACTIVITY_ACTOR` only for a step the caller didn't take.
+- NEVER add a `recordX` method — `record` is typed by the subject. A new record type = the lib + `activitySubjects` in `db/schema/activities.ts` (name SQL, owner `scope`, `feature`, `ownerIs`) + a generated migration (enum value + regenerated activity policies). Reads stay the generic `<scope>.activities.find*` handlers — no new handler per feature.
+
 ## Money
 - `bigint(..., { mode: 'bigint' })`, defaults `0n`; NEVER `Number(majorToMinor(...))`; `majorToMinor(...)` on write, `CurrencyAmountDto.from(...)` on read; helpers from `@vritti/api-sdk/money`. (`money-handling.md`)
 

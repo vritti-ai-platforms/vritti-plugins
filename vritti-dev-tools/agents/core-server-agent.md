@@ -88,6 +88,10 @@ The commerce-gateway forwards HTTP → NATS. Each feature folder is **flat and u
 2. **Catalog scripts** `vritti-core/scripts/catalog/<feature>.mjs` (+ `author-feature.mjs`) — author features/permissions into the cloud admin-api, entitle the plan, publish (PUBLISH pushes to LIVE deployments — consent-gated). Permission `code` in the def is the BARE action; `dependsOn` lists BARE sibling codes (`add/edit/delete→[view]`; `<sub>.view→[view]`; `<sub>.{add,edit,delete}→[<sub>.view]`). Run: `ADMIN_BASE_URL=… NODE_TLS_REJECT_UNAUTHORIZED=0 node scripts/catalog/<f>.mjs [--no-publish]`. Idempotent. `resolveFeature` matches (code, SCOPE) — a code exists per scope.
 3. **Controllers** — the `@RequirePermission` decorators from step 1.
 
+## Activity log (`activity-log.md`)
+- **Per-feature routes**, on the feature's own controller and gated by its own `<feature>.activity.view`: a record tab = `GET :id/activities` + `GET :id/activities/calendar`, a feature page = `GET activities` + `GET activities/calendar`, each a one-call delegate to `ActivitiesGatewayService` (`findPage` / `findCalendar` with the lib's `<type>ActivitySubject(id)`; `findFeaturePage` / `findFeatureCalendar` with `CommerceActivityFeatureValues.X`). Docs in the feature's `docs/` file. Never a generic route that resolves the permission from the URL.
+- Feature lists, record types, action enums (Swagger) and slugs come from `@vritti/commerce-activities` — never a local copy. The feed's saved context is read with `contextStateService.getContextState(userId, slug)` (not table state); My Activity is `GET /account/activities/commerce` in the account module.
+
 ## Database (Drizzle) / Money
 - Schemas in `src/db/schema/`; `type X = typeof x.$inferSelect`; migrations `pnpm db:generate` → `pnpm db:push`.
 - Money `bigint(..., { mode: 'bigint' })`, defaults `0n`; NEVER `Number(majorToMinor(...))`; `CurrencyAmountDto.from(...)` on read, `majorToMinor(...)` on write; `@IsCurrency()` in request DTOs. Helpers from `@vritti/api-sdk/money`. (`money-handling.md`)
